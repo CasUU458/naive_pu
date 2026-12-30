@@ -34,7 +34,7 @@ X_train, y_train, X_test, y_test = data.get_X_y(test_size=0.5,
                                                 c=c, labeling_mechanism="SCAR",
                                                 train_balance=None,
                                                 test_balance=None,
-                                                scale_data=None,
+                                                scale_data="standard",
                                                 random_state=42)
 
 print("Data loaded in {:.2f} seconds".format(time.time() - t))
@@ -42,7 +42,7 @@ print("Train set shape:", X_train.shape, y_train.shape)
 print("Test set shape:", X_test.shape, y_test.shape)
 
 # Fit the Classic Logistic Regression model
-clf = ClassicLogReg()
+clf = ClassicLogReg(num_iterations=10000)
 clf.fit(X_train.values, y_train.values)
 y_pred = clf.predict(X_test.values)
 report = classification_report(y_test.values, y_pred, output_dict=True)
@@ -65,7 +65,7 @@ print("Sklearn Confusion Matrix:")
 print(cm_sk)
 
 # Fit the Naive Logistic Regression model
-naive_clf = NaiveLogReg()
+naive_clf = NaiveLogReg(epochs=10000)
 naive_clf.fit(X_train.values, y_train.values)
 y_pred_naive = naive_clf.predict(X_test.values)
 report_naive = classification_report(y_test.values, y_pred_naive, output_dict=True)

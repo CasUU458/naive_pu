@@ -11,18 +11,12 @@ def c2b(c):
     return np.sqrt(1 / c - 1)
 
 
-# loss function binary cross entropy or log likelihood?
-def _loss(y_true, y_pred):
-    eps = 1e-15  # to avoid log(0), numerical stability, small constant
-    # ensure y_pred is in the range [eps, 1-eps]
-    # clamp_min y_pred to avoid log(0)
-
-    # positive contribution
-    y_pred = y_pred.clamp(eps, 1. - eps)
-    term1 = y_true * torch.log(y_pred)
-    term2 = (1. - y_true) * torch.log(1. - y_pred)
-    loss = -torch.mean(term1 + term2)
-    return loss
+# binary cross entropy of the modified sigmoid, computed from the logits z in log space.
+# Going through the probabilities overflows in float32 and gives NaN gradients.
+def _loss(y_true, z, b):
+    b2 = torch.square(b)
+    log_denom = torch.logaddexp(torch.log1p(b2), -z)
+    return torch.mean(log_denom - (1. - y_true) * torch.logaddexp(torch.log(b2), -z))
 
 
 # modified sigmoid function, as suggested in the paper
@@ -49,6 +43,8 @@ class NaiveLogReg:
 
         # !!   NAIVE MODIFICATIONS !!
         if c_estimate is not None:
+            if not 0 < c_estimate < 1:
+                raise ValueError("c_estimate must be strictly between 0 and 1")
             self.c_estimate = c_estimate
         else:
             rng = np.random.default_rng(seed=random_state)
@@ -57,8 +53,9 @@ class NaiveLogReg:
         if learning_rate_c is not None:
             self.learning_rate_c = learning_rate_c
         else:
-            # Set learning rate for c based on epochs, suggest by paper
-            self.learning_rate_c = 1 / epochs
+            # Not 1 / epochs: Adam moves b by about the learning rate per step, so that would limit
+            # b to a total change of about 1, too little to recover from a bad initial c
+            self.learning_rate_c = learning_rate
 
         self.b = None
         self.b_init = c2b(self.c_estimate)
@@ -95,10 +92,7 @@ class NaiveLogReg:
 
         for _ in range(self.epochs):
             linear_model = X_t @ self.weights + self.bias
-            y_predicted = _modified_sigmoid(linear_model, self.b)
-
-            # loss = torch.nn.functional.binary_cross_entropy(y_predicted, y_t,reduction='mean')
-            loss = _loss(y_t, y_predicted)
+            loss = _loss(y_t, linear_model, self.b)
             # reset the gradients to zero
             self.optimizer.zero_grad()
             # calculate gradients
@@ -111,9 +105,7 @@ class NaiveLogReg:
 
             # NAIVE B OPTIMIZATION !!
             linear_model = X_t @ self.weights + self.bias
-            y_predicted = _modified_sigmoid(linear_model, self.b)
-
-            loss_b = _loss(y_t, y_predicted)
+            loss_b = _loss(y_t, linear_model, self.b)
             self.optimizer_b.zero_grad()
             loss_b.backward()
             self.optimizer_b.step()
@@ -124,11 +116,16 @@ class NaiveLogReg:
 
             if _ % 1000 == 0:
                 print(
-                    f"Iteration {_}, Loss: {_loss(y_t, y_predicted).item()} Loss b: {loss_b.item()}, c: {b2c(self.b.detach().cpu().numpy())}")
+                    f"Iteration {_}, Loss: {loss.item()} Loss b: {loss_b.item()}, c: {b2c(self.b.detach().cpu().numpy())}")
             # check for convergence
             if abs(prev_loss - loss.item()) < self.tolerance:
                 print(f"Converged after {_} iterations")
+                # drop the unused part of the logs
+                self.loss_log = self.loss_log[:_ + 1]
+                self.loss_c_log = self.loss_c_log[:_ + 1]
+                self.c_log = self.c_log[:_ + 1]
                 break
+            prev_loss = loss.item()
 
         return self
 

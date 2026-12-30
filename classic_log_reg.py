@@ -33,20 +33,9 @@ class ClassicLogReg:
         return out
 
 
-    #loss function binary cross entropy or log likelihood?
-    def _loss (self, y_true, y_pred):
-
-        eps = 1e-15  # to avoid log(0), numerical stability, small constant
-        # ensure y_pred is in the range [eps, 1-eps]
-        #clamp_min y_pred to avoid log(0)
-
-        #positive contribution
-        y_pred = y_pred.clamp(eps, 1. - eps)
-        term1 = y_true* torch.log(y_pred)
-        term2 = (1. - y_true) * torch.log(1. - y_pred)
-        loss = -torch.mean(term1 + term2)
-        return loss
-    
+    # binary cross entropy computed from the logits z, numerically stable
+    def _loss(self, y_true, z):
+        return torch.nn.functional.binary_cross_entropy_with_logits(z, y_true)
 
     def fit(self, X, y):
         num_samples, n_features = X.shape
@@ -72,12 +61,10 @@ class ClassicLogReg:
 
         for _ in range(self.num_iterations):
             linear_model = X_t @ self.weights + self.bias
-            y_predicted = self._sigmoid(linear_model)
             if _ % 100 == 0:
-                print(f"Iteration {_}, Loss: {self._loss(y_t, y_predicted).item()}")
+                print(f"Iteration {_}, Loss: {self._loss(y_t, linear_model).item()}")
 
-            # loss = torch.nn.functional.binary_cross_entropy(y_predicted, y_t,reduction='mean')
-            loss = self._loss(y_t, y_predicted)
+            loss = self._loss(y_t, linear_model)
             #reset the gradients to zero
             self.optimizer.zero_grad()            
             ## calculate gradients
@@ -91,7 +78,9 @@ class ClassicLogReg:
             # check for convergence
             if abs(prev_loss - loss.item()) < self.tolerance:
                 print(f"Converged after {_} iterations")
-                break   
+                self.loss_log = self.loss_log[:_ + 1]  # drop the unused part
+                break
+            prev_loss = loss.item()
 
         return self
 

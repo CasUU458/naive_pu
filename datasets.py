@@ -83,11 +83,11 @@ class DataSets:
         if train_balance is not None:
             n_requested = int(train_negatives.shape[0] * train_balance)
 
-            if n_requested < train_negatives.shape[0]:
+            if n_requested < train_positives.shape[0]:
                 train_positives = train_positives.sample(n=n_requested, random_state=random_state)
             else:
                 print("Warning: requested train_balance is larger than the number of positives in the training set."
-                      " Using all negatives.")
+                      " Using all positives.")
 
         train = pd.concat([train_positives, train_negatives]).sample(frac=1, random_state=random_state)
 
